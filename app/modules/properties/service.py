@@ -1,105 +1,153 @@
-from fastapi import HTTPException, status
-from pydantic import ValidationError
+from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from starlette.status import HTTP_404_NOT_FOUND
 
 from app.common.enums import ListingStatus
 from app.modules.properties import repository
 from app.modules.properties.schemas import PropertyCreate
 
-def create_property(db:Session, property_data: PropertyCreate):
-    data = property_data.model_dump()
-    data["status"] = ListingStatus.PENDING
 
-    try:
-        return repository.create_property(db, data)
-    
-    except IntegrityError:
-        db.rollback()
+def get_property(db: Session, property_id: int):
+    property_obj = repository.get_property_by_id(db, property_id)
 
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            detail="Invalid property data or listed_by user does not exist"
-        )
-
-def get_all_properties(db: Session, skip: int = 0, limit: int = 10):
-    return repository.get_all_properties(db=db, skip=skip, limit=limit)
-
-def get_property_by_id(db: Session, property_id: int):
-    property_obj = repository.get_property_by_id(db=db, property_id=property_id)
-
-    if property_obj is None:
-        raise HTTPException(
-            status_code=HTTP_404_NOT_FOUND,
-            detail="Property not found"
-        )
+    if not property_obj:
+        raise HTTPException(status_code=404, detail="Property not found")
 
     return property_obj
 
-def update_property(db: Session, property_id: int, update_data: dict):
-    property_obj = get_property_by_id(db=db, property_id=property_id)
 
-    # Keep only the fields the client actually provided.
-    changes = { key: value for key, value in update_data.items()}
+def create_property(db: Session, data, current_user):
+    property_data = data.model_dump()
 
-    # Build the complete current property state.
+    property_data["listed_by"] = current_user.id
+    property_data["status"] = ListingStatus.PENDING
+
+    return repository.create_property(db, property_data)
+
+
+def get_properties(db: Session, skip: int, limit: int, filters: dict):
+    return repository.get_properties(db, skip, limit, filters)
+
+
+def get_my_properties(db: Session, current_user, skip: int = 0, limit: int = 10):
+    return repository.get_properties_by_owner(db, current_user.id, skip, limit)
+
+
+def update_property(
+    db: Session,
+    property_id: int,
+    data,
+    current_user
+):
+    property_obj = repository.get_property_by_id(db, property_id)
+
+    if not property_obj:
+        raise HTTPException(status_code=404, detail="Property not found")
+
+    if (
+        property_obj.listed_by != current_user.id
+        and current_user.role.title != "Admin"
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="You cannot update another user's property"
+        )
+
+    if property_obj.status in {
+        ListingStatus.SUSPENDED,
+        ListingStatus.SOLD,
+        ListingStatus.RENTED
+    }:
+        raise HTTPException(
+            status_code=400,
+            detail="This property cannot be updated in its current status"
+        )
+
+    changes = data.model_dump(exclude_unset=True)
+
+    if not changes:
+        raise HTTPException(status_code=400, detail="No update fields provided")
+
+    # Validate the complete resulting property, not only the submitted fields.
+    from app.modules.properties.schemas import PropertyCreate
+
     current_data = {
-        "listed_by": property_obj.listed_by,
-        "title": property_obj.title,
-        "description": property_obj.description,
-        "property_category": property_obj.property_category,
-        "listing_type": property_obj.listing_type,
-        "sale_price": property_obj.sale_price,
-        "rent_amount": property_obj.rent_amount,
-        "area_sqft": property_obj.area_sqft,
-        "bedrooms": property_obj.bedrooms,
-        "bathrooms": property_obj.bathrooms,
-        "address": property_obj.address,
-        "city": property_obj.city,
-        "state": property_obj.state,
-        "pincode": property_obj.pincode
+        column.name: getattr(property_obj, column.name)
+        for column in property_obj.__table__.columns
+        if column.name not in {"id", "created_at", "updated_at", "status"}
     }
 
-    # Merge existing values with the new values.
     current_data.update(changes)
 
-    # Validate the final property state, including
-    # the SALE/RENT price rules.
-    try:
-        validated_data = PropertyCreate.model_validate(current_data)
+    validated_data = PropertyCreate.model_validate(
+        {
+            key: value
+            for key, value in current_data.items()
+            if key != "listed_by"
+        }
+    )
 
-    except ValidationError as exc:
+    return repository.update_property(
+        db,
+        property_obj,
+        validated_data.model_dump()
+    )
+
+def update_property_status(
+    db: Session,
+    property_id: int,
+    new_status: ListingStatus,
+    current_user
+):
+    property_obj = repository.get_property_by_id(db, property_id)
+
+    if not property_obj:
+        raise HTTPException(status_code=404, detail="Property not found")
+
+    if property_obj.listed_by != current_user.id:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=exc.errors()
+            status_code=403,
+            detail="You cannot update another user's property"
         )
+
+    allowed_statuses = {
+        ListingStatus.WITHDRAWN,
+        ListingStatus.UNDER_OFFER,
+        ListingStatus.SOLD,
+        ListingStatus.RENTED
+    }
+
+    if new_status not in allowed_statuses:
+        raise HTTPException(
+            status_code=400,
+            detail="This status cannot be set by an Owner or Agent"
+        )
+
+    if property_obj.status != ListingStatus.PUBLISHED and new_status != ListingStatus.WITHDRAWN:
+        raise HTTPException(
+            status_code=400,
+            detail="Only published properties can transition to this status"
+        )
+
+    return repository.update_property(
+        db,
+        property_obj,
+        {"status": new_status}
+    )
+
+
+def delete_property(db: Session, property_id: int):
+    property_obj = get_property(db, property_id)
 
     try:
-        return repository.update_property(
-            db=db,
-            property_obj=property_obj,
-            update_data=changes
-        )
-
+        repository.delete_property(db, property_obj)
     except IntegrityError:
         db.rollback()
-
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Property update violates a database constraint"
+            status_code=409,
+            detail="Property cannot be deleted because related records exist"
         )
 
-def delete_property(db:Session, property_id: int):
-    property_obj = get_property_by_id(db=db, property_id=property_id)
 
-    try:
-        repository.delete_property(db=db, property_obj=property_obj)
-    except IntegrityError:
-        db.rollback()
-
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Property can not be deleted becuase related records exist"
-        )
-
+def get_pending_properties(db: Session, skip: int, limit: int):
+    return repository.get_pending_properties(db, skip, limit)

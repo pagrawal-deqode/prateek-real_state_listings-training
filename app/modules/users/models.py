@@ -60,7 +60,7 @@ class User(TimestampMixin, Base):
             validate_strings=True
         ),
         default=UserStatus.ACTIVE,
-        server_default=UserStatus.ACTIVE,
+        server_default=UserStatus.ACTIVE.value,
         nullable=False
     )
 
@@ -103,7 +103,7 @@ class User(TimestampMixin, Base):
         foreign_keys="ReportedUser.user_id"
     )
 
-    blocked_user_records: Mapped[list["BlockedUser"]] = relationship(
+    blocks_received: Mapped[list["BlockedUser"]] = relationship(
         back_populates="blocked_user",
         foreign_keys="BlockedUser.user_id"
     )

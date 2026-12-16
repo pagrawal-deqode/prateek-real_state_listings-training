@@ -26,6 +26,7 @@ class InquiryStatus(str, Enum):
     VISIT_SCHEDULED = "VISIT_SCHEDULED"
     CLOSED = "CLOSED"
     REJECTED = "REJECTED"
+    WITHDRAWN = "WITHDRAWN"
 
 
 class ListingType(str, Enum):
