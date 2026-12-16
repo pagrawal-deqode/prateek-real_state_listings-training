@@ -1,0 +1,102 @@
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
+
+from app.database.session import get_db
+from app.core.dependencies import get_current_user, require_roles
+from app.modules.users.models import User
+from app.modules.inquiries.schemas import (
+    InquiryCreate,
+    InquiryResponse,
+    InquiryStatusUpdate,
+    ScheduleVisitRequest
+)
+from app.modules.inquiries import service
+
+router = APIRouter(prefix="/inquiries", tags=["Inquiries"])
+
+
+@router.post("", response_model=InquiryResponse, status_code=201)
+def send_inquiry(
+    data: InquiryCreate,
+    current_user: User = Depends(
+        require_roles("Buyer/Tenant")
+    ),
+    db: Session = Depends(get_db)
+):
+    return service.create_inquiry(db, data, current_user)
+
+
+@router.get("/received", response_model=list[InquiryResponse])
+def get_received_inquiries(
+    current_user: User = Depends(
+        require_roles("Owner", "Agent")
+    ),
+    db: Session = Depends(get_db)
+):
+    return service.get_received_inquiries(db, current_user)
+
+
+@router.get("/sent", response_model=list[InquiryResponse])
+def get_sent_inquiries(
+    current_user: User = Depends(
+        require_roles("Buyer/Tenant")
+    ),
+    db: Session = Depends(get_db)
+):
+    return service.get_sent_inquiries(db, current_user)
+
+
+@router.get("/{inquiry_id}", response_model=InquiryResponse)
+def get_inquiry(
+    inquiry_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    return service.get_inquiry(db, inquiry_id, current_user)
+
+
+@router.patch("/{inquiry_id}/status", response_model=InquiryResponse)
+def update_inquiry_status(
+    inquiry_id: int,
+    data: InquiryStatusUpdate,
+    current_user: User = Depends(
+        require_roles("Owner", "Agent")
+    ),
+    db: Session = Depends(get_db)
+):
+    return service.update_inquiry_status(
+        db, inquiry_id, current_user, data.status
+    )
+
+
+@router.patch(
+    "/{inquiry_id}/schedule-visit",
+    response_model=InquiryResponse
+)
+def schedule_visit(
+    inquiry_id: int,
+    data: ScheduleVisitRequest,
+    current_user: User = Depends(
+        require_roles("Owner", "Agent")
+    ),
+    db: Session = Depends(get_db)
+):
+    return service.schedule_visit(
+        db,
+        inquiry_id,
+        current_user,
+        data.visit_scheduled_at
+    )
+
+
+@router.patch("/{inquiry_id}/withdraw", response_model=InquiryResponse)
+def withdraw_inquiry(
+    inquiry_id: int,
+    current_user: User = Depends(
+        require_roles("Buyer/Tenant")
+    ),
+    db: Session = Depends(get_db)
+):
+    return service.withdraw_inquiry(
+        db, inquiry_id, current_user
+    )

@@ -1,43 +1,111 @@
-from sqlalchemy import select
+from sqlalchemy import select, or_
 from sqlalchemy.orm import Session
 
 from app.modules.properties.models import Property
 
-def create_property(db: Session, property_data: dict):
-    property_obj = Property(**property_data)
 
+def create_property(db: Session, data: dict):
+    property_obj = Property(**data)
     db.add(property_obj)
     db.commit()
     db.refresh(property_obj)
-
     return property_obj
-
-
-def get_all_properties(db: Session, skip: int = 0, limit: int = 10):
-    statement = (
-        select(Property).order_by(Property.id.desc()).offset(skip).limit(limit)
-    )
-
-    return db.scalars(statement).all()
 
 
 def get_property_by_id(db: Session, property_id: int):
-    statement = (
+    return db.scalar(
         select(Property).where(Property.id == property_id)
     )
 
-    return db.scalar(statement)
+
+def get_properties(db: Session, skip: int, limit: int, filters: dict):
+    query = select(Property)
+
+    query = query.where(Property.status == "PUBLISHED")
+
+    if filters.get("city"):
+        query = query.where(Property.city.ilike(f"%{filters['city']}%"))
+
+    if filters.get("state"):
+        query = query.where(Property.state.ilike(f"%{filters['state']}%"))
+
+    if filters.get("listing_type"):
+        query = query.where(Property.listing_type == filters["listing_type"])
+
+    if filters.get("property_category"):
+        query = query.where(
+            Property.property_category == filters["property_category"]
+        )
+
+    if filters.get("listing_type") == "SALE":
+        price_column = Property.sale_price
+    elif filters.get("listing_type") == "RENT":
+        price_column = Property.rent_amount
+    else:
+        price_column = None
+
+    if filters.get("min_price") is not None:
+        if price_column is not None:
+            query = query.where(price_column >= filters["min_price"])
+        else:
+            query = query.where(
+                or_(
+                    Property.sale_price >= filters["min_price"],
+                    Property.rent_amount >= filters["min_price"]
+                )
+            )
+
+    if filters.get("max_price") is not None:
+        if price_column is not None:
+            query = query.where(price_column <= filters["max_price"])
+        else:
+            query = query.where(
+                or_(
+                    Property.sale_price <= filters["max_price"],
+                    Property.rent_amount <= filters["max_price"]
+                )
+            )
+
+    if filters.get("bedrooms") is not None:
+        query = query.where(Property.bedrooms >= filters["bedrooms"])
+
+    query = query.order_by(Property.created_at.desc())
+    query = query.offset(skip).limit(limit)
+
+    return list(db.scalars(query).all())
 
 
-def update_property(db: Session, property_obj: Property, update_data: dict):
-    for field, value in update_data.items():
-        setattr(property_obj, field, value)
+def get_properties_by_owner(db: Session, owner_id: int, skip: int = 0, limit: int = 10):
+    query = (
+        select(Property)
+        .where(Property.listed_by == owner_id)
+        .order_by(Property.created_at.desc())
+        .offset(skip)
+        .limit(limit)
+    )
+    return list(db.scalars(query).all())
+
+
+def update_property(db: Session, property_obj: Property, changes: dict):
+    for key, value in changes.items():
+        setattr(property_obj, key, value)
 
     db.commit()
     db.refresh(property_obj)
-
     return property_obj
 
-def delete_property(db:Session, property_obj: Property):
+
+def delete_property(db: Session, property_obj: Property):
     db.delete(property_obj)
     db.commit()
+
+
+def get_pending_properties(db: Session, skip: int, limit: int):
+    query = (
+        select(Property)
+        .where(Property.status == "PENDING")
+        .order_by(Property.created_at.asc())
+        .offset(skip)
+        .limit(limit)
+    )
+    return list(db.scalars(query).all())

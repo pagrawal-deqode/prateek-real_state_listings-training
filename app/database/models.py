@@ -14,3 +14,5 @@ from app.modules.reports.models import (
     ReportedUser,
     BlockedUser,
 )
+
+from app.modules.auth.models import RevokedToken
