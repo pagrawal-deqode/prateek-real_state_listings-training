@@ -21,23 +21,38 @@ def get_inquiry_by_id(db: Session, inquiry_id: int):
     )
 
 
-def get_received_inquiries(db: Session, owner_id: int):
+def get_received_inquiries(
+    db: Session,
+    owner_id: int,
+    skip: int,
+    limit: int
+):
     query = (
         select(Inquiry)
         .join(Property, Inquiry.property_id == Property.id)
         .where(Property.listed_by == owner_id)
         .order_by(Inquiry.created_at.desc())
+        .offset(skip)
+        .limit(limit)
     )
 
     return list(db.scalars(query).all())
 
 
-def get_sent_inquiries(db: Session, sender_id: int):
+def get_sent_inquiries(
+    db: Session,
+    sender_id: int,
+    skip: int,
+    limit: int
+):
     query = (
         select(Inquiry)
         .where(Inquiry.sender_id == sender_id)
         .order_by(Inquiry.created_at.desc())
+        .offset(skip)
+        .limit(limit)
     )
+
     return list(db.scalars(query).all())
 
 

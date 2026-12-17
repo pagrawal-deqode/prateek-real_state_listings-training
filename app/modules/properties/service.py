@@ -6,12 +6,21 @@ from app.common.enums import ListingStatus
 from app.modules.properties import repository
 from app.modules.properties.schemas import PropertyCreate
 
-
 def get_property(db: Session, property_id: int):
-    property_obj = repository.get_property_by_id(db, property_id)
 
-    if not property_obj:
-        raise HTTPException(status_code=404, detail="Property not found")
+    property_obj = repository.get_property_by_id(
+        db,
+        property_id
+    )
+
+    if (
+        not property_obj
+        or property_obj.status != ListingStatus.PUBLISHED
+    ):
+        raise HTTPException(
+            status_code=404,
+            detail="Property not found"
+        )
 
     return property_obj
 
@@ -68,9 +77,13 @@ def update_property(
     if not changes:
         raise HTTPException(status_code=400, detail="No update fields provided")
 
-    # Validate the complete resulting property, not only the submitted fields.
-    from app.modules.properties.schemas import PropertyCreate
+    nullable_fields = {"description"}
 
+    for field, value in changes.items():
+        if value is None and field not in nullable_fields:
+            raise HTTPException(status_code=422, detail=f"{field} cannot be null")
+
+    # Validate the complete resulting property, not only the submitted fields.
     current_data = {
         column.name: getattr(property_obj, column.name)
         for column in property_obj.__table__.columns
@@ -136,13 +149,43 @@ def update_property_status(
     )
 
 
-def delete_property(db: Session, property_id: int):
-    property_obj = get_property(db, property_id)
+def delete_property(
+    db: Session,
+    property_id: int,
+    current_user
+):
+    property_obj = repository.get_property_by_id(
+        db,
+        property_id
+    )
+
+    if not property_obj:
+        raise HTTPException(
+            status_code=404,
+            detail="Property not found"
+        )
+
+    if (
+        property_obj.listed_by != current_user.id
+        and current_user.role.title != "Admin"
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="You cannot delete another user's property"
+        )
+
+    if property_obj.status == ListingStatus.SUSPENDED:
+        raise HTTPException(
+            status_code=400,
+            detail="Suspended properties cannot be deleted"
+        )
 
     try:
         repository.delete_property(db, property_obj)
+
     except IntegrityError:
         db.rollback()
+
         raise HTTPException(
             status_code=409,
             detail="Property cannot be deleted because related records exist"

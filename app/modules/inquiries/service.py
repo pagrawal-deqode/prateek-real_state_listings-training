@@ -56,15 +56,31 @@ def get_inquiry(db: Session, inquiry_id: int, current_user):
     return inquiry
 
 
-def get_received_inquiries(db: Session, current_user):
+def get_received_inquiries(
+    db: Session,
+    current_user,
+    skip: int,
+    limit: int
+):
     return repository.get_received_inquiries(
-        db, current_user.id
+        db,
+        current_user.id,
+        skip,
+        limit
     )
 
 
-def get_sent_inquiries(db: Session, current_user):
+def get_sent_inquiries(
+    db: Session,
+    current_user,
+    skip: int,
+    limit: int
+):
     return repository.get_sent_inquiries(
-        db, current_user.id
+        db,
+        current_user.id,
+        skip,
+        limit
     )
 
 

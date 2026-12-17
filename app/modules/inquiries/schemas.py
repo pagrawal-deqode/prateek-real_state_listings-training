@@ -6,7 +6,7 @@ from app.common.enums import InquiryStatus
 
 class InquiryCreate(BaseModel):
     property_id: int = Field(gt=0)
-    message: str | None = Field(default=None, min_length=5)
+    message: str = Field(min_length=5, max_length=5000)
 
 
 class InquiryStatusUpdate(BaseModel):

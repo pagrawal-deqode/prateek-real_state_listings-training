@@ -6,6 +6,7 @@ from app.core.dependencies import require_roles
 from app.modules.users.models import User
 from app.modules.favorites.schemas import FavoriteResponse
 from app.modules.favorites import service
+from app.common.pagination import PaginationParams, get_pagination
 
 router = APIRouter(prefix="/favorites", tags=["Favorites"])
 
@@ -35,9 +36,15 @@ def remove_favorite(
 
 @router.get("", response_model=list[FavoriteResponse])
 def get_favorites(
+    pagination: PaginationParams = Depends(get_pagination),
     current_user: User = Depends(
         require_roles("Buyer/Tenant")
     ),
     db: Session = Depends(get_db)
 ):
-    return service.get_user_favorites(db, current_user)
+    return service.get_user_favorites(
+        db,
+        current_user,
+        pagination.skip,
+        pagination.limit
+    )

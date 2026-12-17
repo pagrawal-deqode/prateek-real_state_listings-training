@@ -11,6 +11,7 @@ from app.modules.inquiries.schemas import (
     ScheduleVisitRequest
 )
 from app.modules.inquiries import service
+from app.common.pagination import PaginationParams, get_pagination
 
 router = APIRouter(prefix="/inquiries", tags=["Inquiries"])
 
@@ -28,22 +29,34 @@ def send_inquiry(
 
 @router.get("/received", response_model=list[InquiryResponse])
 def get_received_inquiries(
+    pagination: PaginationParams = Depends(get_pagination),
     current_user: User = Depends(
         require_roles("Owner", "Agent")
     ),
     db: Session = Depends(get_db)
 ):
-    return service.get_received_inquiries(db, current_user)
+    return service.get_received_inquiries(
+        db,
+        current_user,
+        pagination.skip,
+        pagination.limit
+    )
 
 
 @router.get("/sent", response_model=list[InquiryResponse])
 def get_sent_inquiries(
+    pagination: PaginationParams = Depends(get_pagination),
     current_user: User = Depends(
         require_roles("Buyer/Tenant")
     ),
     db: Session = Depends(get_db)
 ):
-    return service.get_sent_inquiries(db, current_user)
+    return service.get_sent_inquiries(
+        db,
+        current_user,
+        pagination.skip,
+        pagination.limit
+    )
 
 
 @router.get("/{inquiry_id}", response_model=InquiryResponse)

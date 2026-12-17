@@ -5,7 +5,6 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.common.enums import ListingStatus, ListingType, PropertyCategory
 
 class PropertyCreate(BaseModel):
-    # listed_by: int = Field(gt=0)
     title: str = Field(min_length=5, max_length=200)
     description: str | None = None
     property_category: PropertyCategory
@@ -13,8 +12,8 @@ class PropertyCreate(BaseModel):
     sale_price: Decimal | None = Field(default=None, gt=0)
     rent_amount: Decimal | None = Field(default=None, gt=0)
     area_sqft: Decimal = Field(gt=0)
-    bedrooms: int | None = Field(default=None, ge=0)
-    bathrooms: int | None = Field(default=None, ge=0)
+    bedrooms: int | None = Field(default=0, ge=0)
+    bathrooms: int | None = Field(default=0, ge=0)
     address: str = Field(min_length=3)
     city: str = Field(min_length=2)
     state: str = Field(min_length=2)
@@ -27,8 +26,7 @@ class PropertyCreate(BaseModel):
                 raise ValueError(
                     "SALE requires sale_price and must not have rent_amount"
                 )
-
-        if self.listing_type == ListingType.RENT:
+        elif self.listing_type == ListingType.RENT:
             if self.rent_amount is None or self.sale_price is not None:
                 raise ValueError(
                     "RENT requires rent_amount and must not have sale_price"

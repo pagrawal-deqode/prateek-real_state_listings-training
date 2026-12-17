@@ -26,11 +26,19 @@ def remove_favorite(db: Session, favorite: Favorite):
     db.commit()
 
 
-def get_user_favorites(db: Session, user_id: int):
+def get_user_favorites(
+    db: Session,
+    user_id: int,
+    skip: int,
+    limit: int
+):
     query = (
         select(Favorite)
         .options(joinedload(Favorite.property))
         .where(Favorite.user_id == user_id)
         .order_by(Favorite.created_at.desc())
+        .offset(skip)
+        .limit(limit)
     )
+
     return list(db.scalars(query).all())

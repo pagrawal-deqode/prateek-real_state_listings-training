@@ -39,5 +39,15 @@ def remove_favorite(db: Session, property_id: int, current_user):
     repository.remove_favorite(db, favorite)
 
 
-def get_user_favorites(db: Session, current_user):
-    return repository.get_user_favorites(db, current_user.id)
+def get_user_favorites(
+    db: Session,
+    current_user,
+    skip: int,
+    limit: int
+):
+    return repository.get_user_favorites(
+        db,
+        current_user.id,
+        skip,
+        limit
+    )

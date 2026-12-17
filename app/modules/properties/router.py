@@ -1,8 +1,10 @@
 from decimal import Decimal
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, status, Query
 from sqlalchemy.orm import Session
 
-from app.core.dependencies import get_db, get_current_user, require_roles
+from app.database.session import get_db
+from app.core.dependencies import require_roles
+from app.common.pagination import PaginationParams, get_pagination
 from app.common.enums import ListingType, PropertyCategory
 from app.modules.properties.schemas import (
     PropertyCreate,
@@ -31,31 +33,38 @@ def create_property(
     return service.create_property(db, data, current_user)
 
 
-@router.get("/my-listings", response_model=list[PropertyResponse])
+@router.get(
+    "/my-listings",
+    response_model=list[PropertyResponse]
+)
 def get_my_listings(
-    skip: int = Query(0, ge=0),
-    limit: int = Query(10, ge=1, le=100),
+    pagination: PaginationParams = Depends(get_pagination),
     current_user: User = Depends(
         require_roles("Owner", "Agent")
     ),
     db: Session = Depends(get_db)
 ):
     return service.get_my_properties(
-        db, current_user, skip, limit
+        db,
+        current_user,
+        pagination.skip,
+        pagination.limit
     )
 
 
-@router.get("", response_model=list[PropertyResponse])
+@router.get(
+    "",
+    response_model=list[PropertyResponse]
+)
 def search_properties(
     city: str | None = None,
     state: str | None = None,
     listing_type: ListingType | None = None,
     property_category: PropertyCategory | None = None,
-    min_price: Decimal | None = Query(None, gt=0),
-    max_price: Decimal | None = Query(None, gt=0),
-    bedrooms: int | None = Query(None, ge=0),
-    skip: int = Query(0, ge=0),
-    limit: int = Query(10, ge=1, le=100),
+    min_price: Decimal | None = Query(default=None, gt=0),
+    max_price: Decimal | None = Query(default=None, gt=0),
+    bedrooms: int | None = Query(default=None, ge=0),
+    pagination: PaginationParams = Depends(get_pagination),
     db: Session = Depends(get_db)
 ):
     filters = {
@@ -68,7 +77,12 @@ def search_properties(
         "bedrooms": bedrooms
     }
 
-    return service.get_properties(db, skip, limit, filters)
+    return service.get_properties(
+        db,
+        pagination.skip,
+        pagination.limit,
+        filters
+    )
 
 
 @router.get("/{property_id}", response_model=PropertyResponse)
@@ -108,6 +122,12 @@ def update_property_status(
 
 
 @router.delete("/{property_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_property(property_id: int, db: Session = Depends(get_db)):
-    service.delete_property(db, property_id)
+def delete_property(
+    property_id: int, 
+    current_user: User = Depends(
+        require_roles("Owner", "Agent", "Admin")
+    ),
+    db: Session = Depends(get_db),
+):
+    service.delete_property(db, property_id, current_user)
     return None

@@ -2,11 +2,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class ReportUserCreate(BaseModel):
-    reason: str | None = Field(default=None, min_length=5)
+    reason: str = Field(min_length=5, max_length=5000)
 
 
 class ReportPropertyCreate(BaseModel):
-    reason: str | None = Field(default=None, min_length=5)
+    reason: str = Field(min_length=5, max_length=5000)
 
 
 class ReportedUserResponse(BaseModel):
