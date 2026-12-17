@@ -165,51 +165,79 @@ def refresh_access_token(db: Session, refresh_token: str):
 def logout_user(
     db: Session,
     access_token: str,
-    refresh_token: str | None = None
+    refresh_token: str
 ):
     try:
         access_payload = decode_token(access_token)
+        refresh_payload = decode_token(refresh_token)
 
         if access_payload.get("type") != "access":
-            raise HTTPException(status_code=401, detail="Invalid access token")
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid access token"
+            )
+
+        if refresh_payload.get("type") != "refresh":
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid refresh token"
+            )
+
+        if access_payload["sub"] != refresh_payload["sub"]:
+            raise HTTPException(
+                status_code=401,
+                detail="Tokens belong to different users"
+            )
+
+        access_id = access_payload["jti"]
+        refresh_id = refresh_payload["jti"]
+
+        if repository.is_token_revoked(db, access_id):
+            raise HTTPException(
+                status_code=401,
+                detail="Access token already revoked"
+            )
+
+        if repository.is_token_revoked(db, refresh_id):
+            raise HTTPException(
+                status_code=401,
+                detail="Refresh token already revoked"
+            )
+
+        user_id = int(access_payload["sub"])
 
         access_expiry = datetime.fromtimestamp(
             access_payload["exp"],
             tz=timezone.utc
         )
 
+        refresh_expiry = datetime.fromtimestamp(
+            refresh_payload["exp"],
+            tz=timezone.utc
+        )
+
         repository.revoke_token(
             db,
-            access_payload["jti"],
-            int(access_payload["sub"]),
+            access_id,
+            user_id,
             "access",
             access_expiry
         )
 
-        if refresh_token:
-            refresh_payload = decode_token(refresh_token)
-
-            if (
-                refresh_payload.get("type") == "refresh"
-                and refresh_payload.get("sub") == access_payload.get("sub")
-            ):
-                refresh_expiry = datetime.fromtimestamp(
-                    refresh_payload["exp"],
-                    tz=timezone.utc
-                )
-
-                repository.revoke_token(
-                    db,
-                    refresh_payload["jti"],
-                    int(refresh_payload["sub"]),
-                    "refresh",
-                    refresh_expiry
-                )
-
-    except (jwt.InvalidTokenError, ValueError, KeyError, TypeError):
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid token"
+        repository.revoke_token(
+            db,
+            refresh_id,
+            user_id,
+            "refresh",
+            refresh_expiry
         )
 
-    return {"message": "Successfully logged out"}
+    except jwt.InvalidTokenError:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired token"
+        )
+
+    return {
+        "message": "Successfully logged out"
+    }

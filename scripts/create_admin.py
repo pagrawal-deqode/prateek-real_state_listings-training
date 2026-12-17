@@ -4,11 +4,13 @@ from app.modules.roles.models import Role
 from app.modules.users.models import User
 from app.common.enums import UserStatus
 from app.core.security import hash_password
-
+from app.modules.roles.seed import seed_roles
 
 db = SessionLocal()
 
 try:
+    seed_roles(db)
+
     admin_role = db.query(Role).filter(
         Role.title == "Admin"
     ).first()
@@ -37,6 +39,10 @@ try:
         db.commit()
 
         print("Admin account created successfully")
+
+except Exception:
+        db.rollback()
+        raise
 
 finally:
     db.close()

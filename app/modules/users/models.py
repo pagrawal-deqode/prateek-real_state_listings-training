@@ -71,8 +71,7 @@ class User(TimestampMixin, Base):
 
     # Properties listed by this user.
     listed_properties: Mapped[list["Property"]] = relationship(
-        back_populates="listed_by_user",
-        foreign_keys="Property.listed_by"
+        back_populates="listed_by_user"
     )
 
     # Favorites created by this user.

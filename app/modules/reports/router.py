@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.database.session import get_db
@@ -45,24 +45,3 @@ def report_property(
     return service.report_property(
         db, property_id, current_user, data.reason
     )
-
-
-@router.get("/users", response_model=list[ReportedUserResponse])
-def get_reported_users(
-    skip: int = Query(0, ge=0),
-    limit: int = Query(10, ge=1, le=100),
-    db: Session = Depends(get_db)
-):
-    return service.get_reported_users(db, skip, limit)
-
-
-@router.get(
-    "/properties",
-    response_model=list[ReportedListingResponse]
-)
-def get_reported_properties(
-    skip: int = Query(0, ge=0),
-    limit: int = Query(10, ge=1, le=100),
-    db: Session = Depends(get_db)
-):
-    return service.get_reported_properties(db, skip, limit)
