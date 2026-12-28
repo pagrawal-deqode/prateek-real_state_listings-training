@@ -16,7 +16,7 @@ from app.common.pagination import PaginationParams, get_pagination
 router = APIRouter(prefix="/inquiries", tags=["Inquiries"])
 
 
-@router.post("", response_model=InquiryResponse, status_code=201)
+@router.post("/send-inquiry", response_model=InquiryResponse, status_code=201)
 def send_inquiry(
     data: InquiryCreate,
     current_user: User = Depends(
@@ -27,7 +27,7 @@ def send_inquiry(
     return service.create_inquiry(db, data, current_user)
 
 
-@router.get("/received", response_model=list[InquiryResponse])
+@router.get("/get-received-inquiries", response_model=list[InquiryResponse])
 def get_received_inquiries(
     pagination: PaginationParams = Depends(get_pagination),
     current_user: User = Depends(
@@ -43,7 +43,7 @@ def get_received_inquiries(
     )
 
 
-@router.get("/sent", response_model=list[InquiryResponse])
+@router.get("/get-sent-inquiries", response_model=list[InquiryResponse])
 def get_sent_inquiries(
     pagination: PaginationParams = Depends(get_pagination),
     current_user: User = Depends(
@@ -59,7 +59,7 @@ def get_sent_inquiries(
     )
 
 
-@router.get("/{inquiry_id}", response_model=InquiryResponse)
+@router.get("/get-inquiry/{inquiry_id}", response_model=InquiryResponse)
 def get_inquiry(
     inquiry_id: int,
     current_user: User = Depends(get_current_user),
@@ -68,7 +68,7 @@ def get_inquiry(
     return service.get_inquiry(db, inquiry_id, current_user)
 
 
-@router.patch("/{inquiry_id}/status", response_model=InquiryResponse)
+@router.patch("/update-inquiry-status/{inquiry_id}", response_model=InquiryResponse)
 def update_inquiry_status(
     inquiry_id: int,
     data: InquiryStatusUpdate,
@@ -83,7 +83,7 @@ def update_inquiry_status(
 
 
 @router.patch(
-    "/{inquiry_id}/schedule-visit",
+    "/schedule-visit/{inquiry_id}",
     response_model=InquiryResponse
 )
 def schedule_visit(
@@ -102,7 +102,7 @@ def schedule_visit(
     )
 
 
-@router.patch("/{inquiry_id}/withdraw", response_model=InquiryResponse)
+@router.patch("/withdraw-inquiry/{inquiry_id}", response_model=InquiryResponse)
 def withdraw_inquiry(
     inquiry_id: int,
     current_user: User = Depends(

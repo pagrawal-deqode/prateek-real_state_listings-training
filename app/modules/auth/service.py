@@ -15,7 +15,7 @@ from app.core.security import (
 from app.modules.auth import repository
 from app.modules.users import repository as user_repository
 from app.modules.roles.models import Role
-
+from app.common.notifications.email_notifications import queue_email
 
 ALLOWED_REGISTRATION_ROLES = {
     "Agent",
@@ -73,6 +73,38 @@ def register_user(db: Session, data):
 
     try:
         user = user_repository.create_user(db, user_data)
+
+        full_name = " ".join(
+            part for part in [
+                user.first_name,
+                user.middle_name,
+                user.last_name
+            ]
+            if part
+        )
+
+        queue_email(
+            recipient=user.email,
+            subject="Welcome to Real Estate Listings",
+            body=f"""
+        Hello {full_name},
+
+        Your registration on Real Estate Listings was successful.
+
+        Account details:
+        Name: {full_name}
+        Email: {user.email}
+        Role: {user.role.title}
+        Account Status: {user.status.value}
+
+        {"Your Agent account is pending Admin approval. You will receive another email once it has been reviewed." if user.role.title == "Agent" else "You can now log in and use your account."}
+
+        Thank you for joining Real Estate Listings.
+
+        Regards,
+        Real Estate Listings Team
+        """
+        )
     except IntegrityError:
         db.rollback()
         raise HTTPException(

@@ -1,5 +1,5 @@
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
-
+from app.common.enums import UserStatus
 
 class UserRegister(BaseModel):
     first_name: str = Field(min_length=2, max_length=150)
@@ -35,3 +35,7 @@ class UserRegistrationResponse(BaseModel):
     status: bool
     message: str
     user: UserResponse
+
+class ChangeUserStatusRequest(BaseModel):
+    status: UserStatus
+    refresh_token: str

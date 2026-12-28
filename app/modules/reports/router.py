@@ -15,7 +15,7 @@ from app.modules.reports import service
 router = APIRouter(prefix="/reports", tags=["Reports"])
 
 
-@router.post("/users/{user_id}", response_model=ReportedUserResponse, status_code=201)
+@router.post("/report-user/{user_id}", response_model=ReportedUserResponse, status_code=201)
 def report_user(
     user_id: int,
     data: ReportUserCreate,
@@ -30,7 +30,7 @@ def report_user(
 
 
 @router.post(
-    "/properties/{property_id}",
+    "/report-property/{property_id}",
     response_model=ReportedListingResponse,
     status_code=201
 )

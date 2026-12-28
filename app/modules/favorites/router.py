@@ -11,7 +11,7 @@ from app.common.pagination import PaginationParams, get_pagination
 router = APIRouter(prefix="/favorites", tags=["Favorites"])
 
 
-@router.post("/{property_id}", response_model=FavoriteResponse, status_code=201)
+@router.post("/add-favorite/{property_id}", response_model=FavoriteResponse, status_code=201)
 def add_favorite(
     property_id: int,
     current_user: User = Depends(
@@ -22,7 +22,7 @@ def add_favorite(
     return service.add_favorite(db, property_id, current_user)
 
 
-@router.delete("/{property_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/remove-favorite/{property_id}", status_code=status.HTTP_204_NO_CONTENT)
 def remove_favorite(
     property_id: int,
     current_user: User = Depends(
@@ -34,8 +34,8 @@ def remove_favorite(
     return None
 
 
-@router.get("", response_model=list[FavoriteResponse])
-def get_favorites(
+@router.get("/get-user-favorites", response_model=list[FavoriteResponse])
+def get_user_favorites(
     pagination: PaginationParams = Depends(get_pagination),
     current_user: User = Depends(
         require_roles("Buyer/Tenant")

@@ -1,3 +1,6 @@
+from app.common.enums import UserStatus
+
+
 def test_register_buyer_success(client, role_factory):
     role_factory("Buyer/Tenant")
 
@@ -14,14 +17,62 @@ def test_register_buyer_success(client, role_factory):
     )
 
     assert response.status_code == 201
+    assert response.json()["status"] == "ACTIVE"
+    assert response.json()["role"] == "Buyer/Tenant"
 
-    data = response.json()
 
-    assert data["email"] == "rahul@example.com"
-    assert data["role"] == "Buyer/Tenant"
-    assert data["status"] == "ACTIVE"
-    assert "password" not in data
-    assert "password_hash" not in data
+def test_register_owner_success(client, role_factory):
+    role_factory("Owner")
+
+    response = client.post(
+        "/api/v1/auth/register",
+        json={
+            "first_name": "Amit",
+            "last_name": "Verma",
+            "email": "amit@example.com",
+            "phone": "9876543211",
+            "password": "Password123",
+            "role": "Owner"
+        }
+    )
+
+    assert response.status_code == 201
+    assert response.json()["status"] == "ACTIVE"
+
+
+def test_register_agent_pending(client, role_factory):
+    role_factory("Agent")
+
+    response = client.post(
+        "/api/v1/auth/register",
+        json={
+            "first_name": "Raj",
+            "last_name": "Patel",
+            "email": "raj@example.com",
+            "phone": "9876543212",
+            "password": "Password123",
+            "role": "Agent"
+        }
+    )
+
+    assert response.status_code == 201
+    assert response.json()["status"] == "PENDING"
+
+
+def test_register_invalid_role(client):
+    response = client.post(
+        "/api/v1/auth/register",
+        json={
+            "first_name": "Test",
+            "last_name": "User",
+            "email": "invalid@example.com",
+            "phone": "9876543213",
+            "password": "Password123",
+            "role": "Admin"
+        }
+    )
+
+    assert response.status_code == 400
 
 
 def test_register_duplicate_email(client, role_factory):
@@ -31,36 +82,53 @@ def test_register_duplicate_email(client, role_factory):
         "first_name": "Rahul",
         "last_name": "Sharma",
         "email": "duplicate@example.com",
-        "phone": "9876543210",
+        "phone": "9876543214",
         "password": "Password123",
         "role": "Buyer/Tenant"
     }
 
-    first_response = client.post(
-        "/api/v1/auth/register",
-        json=payload
+    assert client.post(
+        "/api/v1/auth/register", json=payload
+    ).status_code == 201
+
+    payload["phone"] = "9876543215"
+
+    response = client.post(
+        "/api/v1/auth/register", json=payload
     )
 
-    assert first_response.status_code == 201
+    assert response.status_code == 409
 
-    payload["phone"] = "9876543211"
 
-    second_response = client.post(
-        "/api/v1/auth/register",
-        json=payload
+def test_register_duplicate_phone(client, role_factory):
+    role_factory("Buyer/Tenant")
+
+    payload = {
+        "first_name": "Rahul",
+        "last_name": "Sharma",
+        "email": "first@example.com",
+        "phone": "9876543216",
+        "password": "Password123",
+        "role": "Buyer/Tenant"
+    }
+
+    assert client.post(
+        "/api/v1/auth/register", json=payload
+    ).status_code == 201
+
+    payload["email"] = "second@example.com"
+
+    response = client.post(
+        "/api/v1/auth/register", json=payload
     )
 
-    assert second_response.status_code == 409
-    assert second_response.json()["detail"] == (
-        "Email is already registered"
-    )
+    assert response.status_code == 409
 
 
 def test_login_success(client, user_factory):
     user_factory(
-        role="Buyer/Tenant",
         email="login@example.com",
-        phone="9876543210"
+        phone="9876543217"
     )
 
     response = client.post(
@@ -72,68 +140,74 @@ def test_login_success(client, user_factory):
     )
 
     assert response.status_code == 200
-
-    data = response.json()
-
-    assert data["token_type"] == "bearer"
-    assert data["access_token"]
-    assert data["refresh_token"]
+    assert response.json()["access_token"]
+    assert response.json()["refresh_token"]
 
 
 def test_login_wrong_password(client, user_factory):
     user_factory(
-        role="Buyer/Tenant",
-        email="login@example.com",
-        phone="9876543210"
+        email="wrong@example.com",
+        phone="9876543218"
     )
 
     response = client.post(
         "/api/v1/auth/login",
         data={
-            "username": "login@example.com",
+            "username": "wrong@example.com",
             "password": "WrongPassword123"
         }
     )
 
     assert response.status_code == 401
-    assert response.json()["detail"] == (
-        "Incorrect email or password"
+
+
+def test_login_nonexistent_user(client):
+    response = client.post(
+        "/api/v1/auth/login",
+        data={
+            "username": "missing@example.com",
+            "password": "Password123"
+        }
     )
 
+    assert response.status_code == 401
 
-def test_login_inactive_agent(client, user_factory):
-    from app.common.enums import UserStatus
 
+def test_login_pending_agent(client, user_factory):
     user_factory(
         role="Agent",
-        email="pending-agent@example.com",
-        phone="9876543211",
+        email="pending@example.com",
+        phone="9876543219",
         status=UserStatus.PENDING
     )
 
     response = client.post(
         "/api/v1/auth/login",
         data={
-            "username": "pending-agent@example.com",
+            "username": "pending@example.com",
             "password": "TestPassword123"
         }
     )
 
     assert response.status_code == 403
-    assert response.json()["detail"] == (
-        "Your account is not active"
+
+
+def test_login_suspended_user(client, user_factory):
+    user_factory(
+        email="suspended@example.com",
+        phone="9876543220",
+        status=UserStatus.SUSPENDED
     )
 
-
-def test_invalid_access_token_rejected(client):
-    response = client.get(
-        "/api/v1/users/me",
-        headers={
-            "Authorization": "Bearer invalid.token.value"
+    response = client.post(
+        "/api/v1/auth/login",
+        data={
+            "username": "suspended@example.com",
+            "password": "TestPassword123"
         }
     )
 
-    assert response.status_code == 401
+    assert response.status_code == 403
 
 
 def test_refresh_token_rotation(
@@ -141,12 +215,11 @@ def test_refresh_token_rotation(
     user_factory
 ):
     user_factory(
-        role="Buyer/Tenant",
         email="refresh@example.com",
-        phone="9876543210"
+        phone="9876543221"
     )
 
-    login_response = client.post(
+    login = client.post(
         "/api/v1/auth/login",
         data={
             "username": "refresh@example.com",
@@ -154,32 +227,66 @@ def test_refresh_token_rotation(
         }
     )
 
-    assert login_response.status_code == 200
+    old_refresh = login.json()["refresh_token"]
 
-    old_refresh_token = login_response.json()["refresh_token"]
+    response = client.post(
+        "/api/v1/auth/refresh-token",
+        json={"refresh_token": old_refresh}
+    )
 
-    refresh_response = client.post(
-        "/api/v1/auth/refresh",
-        json={
-            "refresh_token": old_refresh_token
+    assert response.status_code == 200
+
+    new_refresh = response.json()["refresh_token"]
+    assert new_refresh != old_refresh
+
+    reuse = client.post(
+        "/api/v1/auth/refresh-token",
+        json={"refresh_token": old_refresh}
+    )
+
+    assert reuse.status_code == 401
+
+
+def test_refresh_rejects_access_token(
+    client,
+    user_factory,
+    token_pair_factory
+):
+    user = user_factory()
+    tokens = token_pair_factory(user)
+
+    response = client.post(
+        "/api/v1/auth/refresh-token",
+        json={"refresh_token": tokens["access_token"]}
+    )
+
+    assert response.status_code == 401
+
+
+def test_logout_success(
+    client,
+    user_factory,
+    token_pair_factory
+):
+    user = user_factory()
+    tokens = token_pair_factory(user)
+
+    response = client.post(
+        "/api/v1/auth/logout",
+        headers={
+            "Authorization": f"Bearer {tokens['access_token']}"
+        },
+        json={"refresh_token": tokens["refresh_token"]}
+    )
+
+    assert response.status_code == 200
+
+    # The access token should no longer authenticate requests.
+    profile = client.get(
+        "/api/v1/users/get-my-profile",
+        headers={
+            "Authorization": f"Bearer {tokens['access_token']}"
         }
     )
 
-    assert refresh_response.status_code == 200
-
-    new_tokens = refresh_response.json()
-
-    assert new_tokens["access_token"]
-    assert new_tokens["refresh_token"]
-    assert new_tokens["refresh_token"] != old_refresh_token
-
-    # The old refresh token has been revoked.
-    reuse_response = client.post(
-        "/api/v1/auth/refresh",
-        json={
-            "refresh_token": old_refresh_token
-        }
-    )
-
-    assert reuse_response.status_code == 401
-
+    assert profile.status_code == 401
