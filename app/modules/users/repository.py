@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.modules.users.models import User
 from app.modules.roles.models import Role
 
+from app.common.enums import UserStatus
 
 def get_user_by_id(db: Session, user_id: int):
     return db.scalar(
@@ -43,4 +44,16 @@ def update_user(db: Session, user: User, changes: dict):
 
     db.commit()
     db.refresh(user)
+    return user
+
+def change_user_status(
+    db: Session,
+    user: User,
+    new_status: UserStatus
+):
+    user.status = new_status
+
+    db.commit()
+    db.refresh(user)
+
     return user

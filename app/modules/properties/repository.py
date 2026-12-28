@@ -2,7 +2,8 @@ from sqlalchemy import select, or_
 from sqlalchemy.orm import Session
 
 from app.modules.properties.models import Property
-
+from app.common.enums import ListingStatus, ListingType, UserStatus
+from app.modules.users.models import User
 
 def create_property(db: Session, data: dict):
     property_obj = Property(**data)
@@ -19,9 +20,14 @@ def get_property_by_id(db: Session, property_id: int):
 
 
 def get_properties(db: Session, skip: int, limit: int, filters: dict):
-    query = select(Property)
-
-    query = query.where(Property.status == "PUBLISHED")
+    query = (
+        select(Property)
+        .join(User, Property.listed_by == User.id)
+        .where(
+            Property.status == ListingStatus.PUBLISHED,
+            User.status == UserStatus.ACTIVE
+        )
+    )
 
     if filters.get("city"):
         query = query.where(Property.city.ilike(f"%{filters['city']}%"))
@@ -37,9 +43,9 @@ def get_properties(db: Session, skip: int, limit: int, filters: dict):
             Property.property_category == filters["property_category"]
         )
 
-    if filters.get("listing_type") == "SALE":
+    if filters.get("listing_type") == ListingType.SALE:
         price_column = Property.sale_price
-    elif filters.get("listing_type") == "RENT":
+    elif filters.get("listing_type") == ListingType.RENT:
         price_column = Property.rent_amount
     else:
         price_column = None
@@ -95,15 +101,10 @@ def update_property(db: Session, property_obj: Property, changes: dict):
     return property_obj
 
 
-def delete_property(db: Session, property_obj: Property):
-    db.delete(property_obj)
-    db.commit()
-
-
 def get_pending_properties(db: Session, skip: int, limit: int):
     query = (
         select(Property)
-        .where(Property.status == "PENDING")
+        .where(Property.status == ListingStatus.PENDING)
         .order_by(Property.created_at.asc())
         .offset(skip)
         .limit(limit)

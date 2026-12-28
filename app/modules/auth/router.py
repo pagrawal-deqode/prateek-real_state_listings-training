@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
@@ -12,6 +12,8 @@ from app.modules.auth.schemas import (
     LogoutRequest
 )
 from app.modules.auth import service
+from app.common.rate_limit import enforce_login_rate_limit
+
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -39,11 +41,15 @@ def register(
 
 @router.post("/login", response_model=TokenResponse)
 def login(
+    request: Request,
     form_data: OAuth2PasswordRequestForm = Depends(),
     db: Session = Depends(get_db)
 ):
     # OAuth2PasswordRequestForm uses the field named "username".
     # In this project, the username value is the user's email.
+
+    enforce_login_rate_limit(request)
+    
     return service.login_user(
         db,
         form_data.username,
@@ -51,7 +57,7 @@ def login(
     )
 
 
-@router.post("/refresh", response_model=TokenResponse)
+@router.post("/refresh-token", response_model=TokenResponse)
 def refresh(
     data: RefreshRequest,
     db: Session = Depends(get_db)

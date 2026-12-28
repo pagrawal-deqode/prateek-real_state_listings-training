@@ -1,3 +1,4 @@
+import itertools
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -8,19 +9,22 @@ from app.main import app
 from app.database.base import Base
 from app.database.session import get_db
 from app.database import models
-
 from app.common.enums import (
     UserStatus,
     ListingStatus,
     ListingType,
     PropertyCategory
 )
-
 from app.modules.roles.models import Role
 from app.modules.users.models import User
 from app.modules.properties.models import Property
-from app.core.security import hash_password, create_access_token
+from app.core.security import hash_password, create_access_token, create_refresh_token
+from app.integrations.redis_client import (
+    cache_redis,
+    rate_limit_redis
+)
 
+_user_counter = itertools.count(1)
 
 TEST_DATABASE_URL = settings.TEST_DATABASE_URL
 
@@ -136,20 +140,18 @@ def role_factory(db_session):
 
 @pytest.fixture()
 def user_factory(db_session, role_factory):
-    """
-    Create test users with the requested role.
-    """
-
     def create_user(
         role="Buyer/Tenant",
         email=None,
         phone=None,
         status=UserStatus.ACTIVE
     ):
+        number = next(_user_counter)
+
         role_obj = role_factory(role)
 
-        email = email or f"{role.lower().replace('/', '_')}@example.com"
-        phone = phone or "9876543210"
+        email = email or f"user{number}@example.com"
+        phone = phone or f"{number:010d}"
 
         user = User(
             first_name="Test",
@@ -169,6 +171,20 @@ def user_factory(db_session, role_factory):
         return user
 
     return create_user
+
+
+@pytest.fixture()
+def token_pair_factory():
+    def create_tokens(user):
+        access_token, _, _ = create_access_token(user.id)
+        refresh_token, _, _ = create_refresh_token(user.id)
+
+        return {
+            "access_token": access_token,
+            "refresh_token": refresh_token
+        }
+
+    return create_tokens
 
 
 @pytest.fixture()
@@ -228,3 +244,14 @@ def property_factory(db_session):
         return property_obj
 
     return create_property
+
+
+@pytest.fixture(autouse=True)
+def clear_redis_test_data():
+    cache_redis.flushdb()
+    rate_limit_redis.flushdb()
+
+    yield
+
+    cache_redis.flushdb()
+    rate_limit_redis.flushdb()

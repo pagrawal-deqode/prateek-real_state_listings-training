@@ -33,8 +33,8 @@ router = APIRouter(
 )
 
 
-@router.get("/users", response_model=list[AdminUserResponse])
-def get_users(
+@router.get("/get-all-users-list", response_model=list[AdminUserResponse])
+def get_all_users_list(
     role: str | None = None,
     pagination: PaginationParams = Depends(get_pagination),
     db: Session = Depends(get_db)
@@ -48,16 +48,16 @@ def get_users(
 
 
 @router.get(
-    "/users/count",
+    "/get-user-count",
     response_model=list[RoleCountResponse]
 )
-def get_user_counts(
+def get_user_count_by_role(
     db: Session = Depends(get_db)
 ):
     return service.get_user_counts_by_role(db)
 
 
-@router.get("/properties/count", response_model=CountResponse)
+@router.get("/get-property-count", response_model=CountResponse)
 def get_property_count(
     db: Session = Depends(get_db)
 ):
@@ -65,7 +65,7 @@ def get_property_count(
 
 
 @router.get(
-    "/reports/users",
+    "/get-reported-users",
     response_model=list[ReportedUserResponse]
 )
 def get_reported_users(
@@ -82,7 +82,7 @@ def get_reported_users(
 
 
 @router.get(
-    "/reports/properties",
+    "/get-reported-properties",
     response_model=list[ReportedListingResponse]
 )
 def get_reported_properties(
@@ -97,7 +97,7 @@ def get_reported_properties(
 
 
 @router.patch(
-    "/users/{user_id}/suspend",
+    "/suspend-user/{user_id}",
     response_model=AdminUserResponse
 )
 def suspend_user(
@@ -113,7 +113,7 @@ def suspend_user(
 
 
 @router.patch(
-    "/properties/{property_id}/suspend",
+    "/suspend_property/{property_id}",
     response_model=PropertyResponse
 )
 def suspend_property(
@@ -129,7 +129,7 @@ def suspend_property(
 
 
 @router.get(
-    "/properties/pending",
+    "/get-pending-properties",
     response_model=list[PropertyResponse]
 )
 def get_pending_properties(
@@ -144,7 +144,7 @@ def get_pending_properties(
 
 
 @router.patch(
-    "/properties/{property_id}/approve",
+    "/approve-property/{property_id}",
     response_model=PropertyResponse
 )
 def approve_property(
@@ -158,7 +158,7 @@ def approve_property(
 
 
 @router.get(
-    "/agents/pending",
+    "/get-pending-agents",
     response_model=list[AdminUserResponse]
 )
 def get_pending_agents(
@@ -173,7 +173,7 @@ def get_pending_agents(
 
 
 @router.patch(
-    "/agents/{user_id}/approve",
+    "/approve-agent/{user_id}",
     response_model=AdminUserResponse
 )
 def approve_agent(
@@ -184,3 +184,25 @@ def approve_agent(
         db,
         user_id
     )
+
+
+@router.patch(
+    "/reject-property/{property_id}",
+    response_model=PropertyResponse
+)
+def reject_property(
+    property_id: int,
+    db: Session = Depends(get_db)
+):
+    return service.reject_property(db, property_id)
+
+
+@router.patch(
+    "/reject-agent/{user_id}",
+    response_model=AdminUserResponse
+)
+def reject_agent(
+    user_id: int,
+    db: Session = Depends(get_db)
+):
+    return service.reject_agent(db, user_id)

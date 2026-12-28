@@ -3,8 +3,10 @@ from sqlalchemy.orm import sessionmaker
 
 from app.core.config import settings
 
+database_url = settings.DOCKER_DATABASE_URL or settings.DATABASE_URL
+
 engine = create_engine(
-    settings.DATABASE_URL,
+    database_url,
     pool_pre_ping=True
 )
 

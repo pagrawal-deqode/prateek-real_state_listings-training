@@ -2,6 +2,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from app.modules.favorites.models import Favorite
+from app.modules.properties.models import Property
 
 
 def get_favorite(db: Session, user_id: int, property_id: int):
@@ -42,3 +43,24 @@ def get_user_favorites(
     )
 
     return list(db.scalars(query).all())
+
+
+def get_user_ids_for_property(db: Session, property_id: int):
+    return list(
+        db.scalars(
+            select(Favorite.user_id).where(
+                Favorite.property_id == property_id
+            )
+        ).all()
+    )
+
+
+def get_user_ids_for_owner_properties(db: Session, owner_id: int):
+    return list(
+        db.scalars(
+            select(Favorite.user_id)
+            .join(Property, Favorite.property_id == Property.id)
+            .where(Property.listed_by == owner_id)
+            .distinct()
+        ).all()
+    )

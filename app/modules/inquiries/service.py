@@ -1,18 +1,30 @@
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
+from datetime import datetime, timezone
 
 from app.common.enums import InquiryStatus, ListingStatus
 from app.modules.inquiries import repository
 from app.modules.properties import repository as property_repository
-
+from app.modules.inquiries.schemas import InquiryResponse
+from app.common.cache.cache_manager import (
+    get_cache,
+    set_cache,
+    invalidate_inquiry_caches
+)
+from app.modules.users import repository as user_repository
+from app.common.notifications.email_notifications import queue_email
 
 def create_inquiry(db: Session, data, current_user):
     property_obj = property_repository.get_property_by_id(
-        db, data.property_id
+        db,
+        data.property_id
     )
 
     if not property_obj:
-        raise HTTPException(status_code=404, detail="Property not found")
+        raise HTTPException(
+            status_code=404,
+            detail="Property not found"
+        )
 
     if property_obj.status != ListingStatus.PUBLISHED:
         raise HTTPException(
@@ -26,7 +38,7 @@ def create_inquiry(db: Session, data, current_user):
             detail="You cannot send an inquiry for your own property"
         )
 
-    return repository.create_inquiry(
+    inquiry = repository.create_inquiry(
         db,
         {
             "property_id": data.property_id,
@@ -35,6 +47,59 @@ def create_inquiry(db: Session, data, current_user):
             "status": InquiryStatus.NEW
         }
     )
+
+    # Invalidate the Owner/Agent's received inquiries
+    # and the Buyer's/Tenant's sent inquiries.
+    invalidate_inquiry_caches(
+        owner_id=property_obj.listed_by,
+        sender_id=current_user.id
+    )
+
+    owner = user_repository.get_user_by_id(
+        db,
+        property_obj.listed_by
+    )
+
+    buyer_name = " ".join(
+        part for part in [
+            current_user.first_name,
+            current_user.middle_name,
+            current_user.last_name
+        ]
+        if part
+    )
+
+    queue_email(
+        recipient=owner.email,
+        subject=f"New inquiry for {property_obj.title}",
+        body=f"""
+Hello {owner.first_name} {owner.last_name},
+
+You have received a new inquiry for your property.
+
+Property details:
+Property ID: {property_obj.id}
+Title: {property_obj.title}
+City: {property_obj.city}
+
+Buyer/Tenant details:
+Name: {buyer_name}
+Email: {current_user.email}
+
+Inquiry ID: {inquiry.id}
+
+Message:
+{inquiry.message}
+
+Please log in to Real Estate Listings to review and respond
+to this inquiry.
+
+Regards,
+Real Estate Listings Team
+"""
+    )
+
+    return inquiry
 
 
 def get_inquiry(db: Session, inquiry_id: int, current_user):
@@ -62,12 +127,31 @@ def get_received_inquiries(
     skip: int,
     limit: int
 ):
-    return repository.get_received_inquiries(
+    cache_key = (
+        f"cache:received-inquiries:user:{current_user.id}:"
+        f"skip:{skip}:limit:{limit}"
+    )
+
+    cached_data = get_cache(cache_key)
+
+    if cached_data is not None:
+        return cached_data
+
+    inquiries = repository.get_received_inquiries(
         db,
         current_user.id,
         skip,
         limit
     )
+
+    serialized_data = [
+        InquiryResponse.model_validate(item).model_dump(mode="json")
+        for item in inquiries
+    ]
+
+    set_cache(cache_key, serialized_data)
+
+    return serialized_data
 
 
 def get_sent_inquiries(
@@ -76,12 +160,31 @@ def get_sent_inquiries(
     skip: int,
     limit: int
 ):
-    return repository.get_sent_inquiries(
+    cache_key = (
+        f"cache:sent-inquiries:user:{current_user.id}:"
+        f"skip:{skip}:limit:{limit}"
+    )
+
+    cached_data = get_cache(cache_key)
+
+    if cached_data is not None:
+        return cached_data
+
+    inquiries = repository.get_sent_inquiries(
         db,
         current_user.id,
         skip,
         limit
     )
+
+    serialized_data = [
+        InquiryResponse.model_validate(item).model_dump(mode="json")
+        for item in inquiries
+    ]
+
+    set_cache(cache_key, serialized_data)
+
+    return serialized_data
 
 
 def update_inquiry_status(
@@ -123,9 +226,44 @@ def update_inquiry_status(
             detail="This inquiry is already in a final status"
         )
 
-    return repository.update_inquiry(
-        db, inquiry, {"status": new_status}
+    updated_inquiry = repository.update_inquiry(
+        db,
+        inquiry,
+        {"status": new_status}
     )
+
+    invalidate_inquiry_caches(
+        owner_id=inquiry.property.listed_by,
+        sender_id=inquiry.sender_id
+    )
+
+    buyer = user_repository.get_user_by_id(
+        db,
+        inquiry.sender_id
+    )
+
+    queue_email(
+        recipient=buyer.email,
+        subject=f"Your inquiry status has changed - {inquiry.property.title}",
+        body=f"""
+    Hello {buyer.first_name} {buyer.last_name},
+
+    The status of your inquiry has been updated.
+
+    Inquiry details:
+    Inquiry ID: {updated_inquiry.id}
+    Property: {inquiry.property.title}
+    New Status: {updated_inquiry.status.value}
+
+    Please log in to Real Estate Listings to view the latest
+    details of your inquiry.
+
+    Regards,
+    Real Estate Listings Team
+    """
+    )
+
+    return updated_inquiry
 
 
 def schedule_visit(db: Session, inquiry_id: int, current_user, visit_at):
@@ -150,8 +288,6 @@ def schedule_visit(db: Session, inquiry_id: int, current_user, visit_at):
             detail="Cannot schedule a visit for a closed inquiry"
         )
 
-    from datetime import datetime, timezone
-
     if visit_at.tzinfo is None:
         raise HTTPException(
             status_code=422,
@@ -164,7 +300,7 @@ def schedule_visit(db: Session, inquiry_id: int, current_user, visit_at):
             detail="Visit time must be in the future"
         )
 
-    return repository.update_inquiry(
+    updated_inquiry = repository.update_inquiry(
         db,
         inquiry,
         {
@@ -172,6 +308,42 @@ def schedule_visit(db: Session, inquiry_id: int, current_user, visit_at):
             "visit_scheduled_at": visit_at
         }
     )
+
+    invalidate_inquiry_caches(
+        owner_id=inquiry.property.listed_by,
+        sender_id=inquiry.sender_id
+    )
+
+    buyer = user_repository.get_user_by_id(
+        db,
+        inquiry.sender_id
+    )
+
+    queue_email(
+        recipient=buyer.email,
+        subject=f"Property visit scheduled - {inquiry.property.title}",
+        body=f"""
+    Hello {buyer.first_name} {buyer.last_name},
+
+    A visit has been scheduled for the property you enquired about.
+
+    Property details:
+    Property ID: {inquiry.property.id}
+    Title: {inquiry.property.title}
+    City: {inquiry.property.city}
+
+    Visit details:
+    Inquiry ID: {updated_inquiry.id}
+    Scheduled Date and Time: {visit_at.isoformat()}
+
+    Please log in to Real Estate Listings to view your inquiry.
+
+    Regards,
+    Real Estate Listings Team
+    """
+    )
+
+    return updated_inquiry
 
 
 def withdraw_inquiry(db: Session, inquiry_id: int, current_user):
@@ -196,7 +368,7 @@ def withdraw_inquiry(db: Session, inquiry_id: int, current_user):
             detail="This inquiry cannot be withdrawn"
         )
 
-    return repository.update_inquiry(
+    updated_inquiry = repository.update_inquiry(
         db,
         inquiry,
         {
@@ -204,3 +376,10 @@ def withdraw_inquiry(db: Session, inquiry_id: int, current_user):
             "visit_scheduled_at": None
         }
     )
+
+    invalidate_inquiry_caches(
+        owner_id=inquiry.property.listed_by,
+        sender_id=inquiry.sender_id
+    )
+
+    return updated_inquiry

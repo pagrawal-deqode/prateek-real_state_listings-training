@@ -4,6 +4,7 @@ from enum import Enum
 class UserStatus(str, Enum):
     PENDING = "PENDING"
     ACTIVE = "ACTIVE"
+    REJECTED = "REJECTED"
     INACTIVE = "INACTIVE"
     DELETED = "DELETED"
     SUSPENDED = "SUSPENDED"

@@ -146,3 +146,19 @@ def approve_agent(db: Session, user: User):
     db.commit()
     db.refresh(user)
     return user
+
+def reject_property(db: Session, property: Property):
+    property.status = ListingStatus.REJECTED
+
+    db.commit()
+    db.refresh(property)
+
+    return property
+
+def reject_agent(db: Session, user: User):
+    user.status = UserStatus.REJECTED
+
+    db.commit()
+    db.refresh(user)
+
+    return user
