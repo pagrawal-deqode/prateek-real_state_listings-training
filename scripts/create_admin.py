@@ -36,9 +36,9 @@ try:
         )
 
         db.add(admin)
-        db.commit()
-
-        print("Admin account created successfully")
+    
+    db.commit()
+    print("Admin account created successfully")
 
 except Exception:
         db.rollback()
