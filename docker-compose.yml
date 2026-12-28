@@ -1,4 +1,35 @@
 services:
+
+  # ========================================
+  # PostgreSQL Database
+  # ========================================
+
+  db:
+    image: postgres:16-alpine
+    container_name: real-estate-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+
+  # ========================================
+  # Redis
+  # ========================================
+
   redis:
     image: redis:7-alpine
     container_name: real-estate-redis
@@ -14,30 +45,59 @@ services:
     ports:
       - "127.0.0.1:6379:6379"
 
+
+  # ========================================
+  # FastAPI Application
+  # ========================================
+
   api:
     build:
       context: .
       dockerfile: Dockerfile
     container_name: real-estate-api
     restart: unless-stopped
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    command: >
+      sh -c "
+      alembic upgrade head &&
+      exec gunicorn app.main:app
+      --worker-class uvicorn_worker.UvicornWorker
+      --workers 2
+      --bind 0.0.0.0:8000
+      --access-logfile -
+      --error-logfile -
+      "
     ports:
       - "8000:8000"
     env_file:
       - .env
     environment:
-      DOCKER_DATABASE_URL: ${DOCKER_DATABASE_URL}
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       REDIS_CACHE_URL: redis://redis:6379/0
       REDIS_RATE_LIMIT_URL: redis://redis:6379/3
       CELERY_BROKER_URL: redis://redis:6379/1
       CELERY_RESULT_BACKEND: redis://redis:6379/2
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     depends_on:
+      db:
+        condition: service_healthy
       redis:
         condition: service_healthy
-    volumes:
-      - .:/app
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+
+  # ========================================
+  # Celery Worker
+  # ========================================
 
   celery_worker:
     build:
@@ -45,22 +105,29 @@ services:
       dockerfile: Dockerfile
     container_name: real-estate-celery-worker
     restart: unless-stopped
-    command: celery -A app.worker.celery_app:celery_app worker --loglevel=info
+    command: >
+      celery -A app.worker.celery_app:celery_app
+      worker
+      --loglevel=info
     env_file:
       - .env
     environment:
-      DOCKER_DATABASE_URL: ${DOCKER_DATABASE_URL}
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       REDIS_CACHE_URL: redis://redis:6379/0
       REDIS_RATE_LIMIT_URL: redis://redis:6379/3
       CELERY_BROKER_URL: redis://redis:6379/1
       CELERY_RESULT_BACKEND: redis://redis:6379/2
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     depends_on:
+      db:
+        condition: service_healthy
       redis:
         condition: service_healthy
-    volumes:
-      - .:/app
+
+
+# ==========================================
+# Persistent Volumes
+# ==========================================
 
 volumes:
+  postgres_data:
   redis_data:
